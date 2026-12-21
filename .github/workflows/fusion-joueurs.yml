@@ -1,0 +1,22 @@
+name: Fusion des joueurs
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  fusion:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 fusion_joueurs.py
+      - name: Enregistrer le résultat dans le dépôt
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add joueurs-fr.js rapport.txt
+          git diff --cached --quiet || git commit -m "Met à jour joueurs-fr.js"
+          git push
