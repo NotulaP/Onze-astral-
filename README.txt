@@ -1,0 +1,1 @@
+Onze Astral — intégration du roster Inazuma Eleven\n\n303 entrées joueurs sources et 8 entrées coachs intégrées aux données du jeu.\nAucune image ajoutée ou générée. Les portraits restent les portraits SVG déjà prévus par le jeu.\nLe gameplay, les formations, les statistiques de base et les écrans existants sont conservés.\n
