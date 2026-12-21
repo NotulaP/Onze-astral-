@@ -50,6 +50,9 @@ nav button{font-size:14px;flex:1;max-width:180px;min-height:60px;color:#fff;font
 .slot .chem{position:absolute;right:-5px;top:-7px;z-index:1;background:#fff;border:2px solid var(--ink);border-radius:99px;font:800 13px/18px Rubik,sans-serif;min-width:23px;text-align:center}
 .slot .off{position:absolute;left:50%;bottom:-9px;transform:translateX(-50%);font:800 13px/18px Rubik,sans-serif;padding:0 7px;border:2px solid var(--ink);border-radius:99px;background:var(--sun)}.slot .f1{background:var(--coral);color:#fff}
 .empty{display:grid;place-items:center;width:100%;aspect-ratio:5/7;border:2px dashed #fff;border-radius:9px;background:#0004;color:#fff;font-weight:800}
+.squad [data-a=slot]{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}.squad [data-a=slot] img{pointer-events:none;-webkit-user-drag:none}
+.dragging .squad [data-a=slot]{opacity:.35}.dragging .squad [data-a=slot].ok{opacity:1}.dragging .squad [data-a=slot].src{opacity:.5}.dragging .squad [data-a=slot].over{outline:4px solid var(--sun);outline-offset:3px;border-radius:12px}
+#ghost{position:fixed;z-index:20;pointer-events:none;transform:translate(-50%,-62%) scale(1.15) rotate(-3deg);filter:drop-shadow(0 8px 6px #0007)}
 .bench{display:grid;grid-template-columns:repeat(auto-fill,minmax(64px,1fr));gap:8px}.empty.dark{background:#5a5170;border-color:var(--ink)}
 .seg{display:grid;grid-template-columns:1fr 1fr;border:3px solid var(--ink);border-radius:12px;overflow:hidden;margin-bottom:16px;background:#fff}.seg button{min-height:46px;font-weight:800}.seg [aria-pressed=true]{background:var(--ink);color:#fff}
 .cuph{display:grid;grid-template-columns:84px 1fr;gap:14px;align-items:center}.steps{list-style:none;padding:0;margin:14px 0;display:grid;grid-template-columns:repeat(4,auto);gap:4px;text-align:center;font-size:13px;font-weight:600}.steps li{border-top:8px solid #fff;padding-top:4px}.steps .on{border-color:var(--coral)}.steps .ok{border-color:var(--ink)}
@@ -243,34 +246,57 @@ IE_ROSTER_COACHES.forEach((q,i)=>{
  ieCoachNames.add(norm);
 });
 /* ---------- TOUS LES JOUEURS : joueurs-fr.js, créé par fusion_joueurs.py. Sans ce fichier, le jeu garde ses joueurs d'origine ---------- */
-const GONE={};
+/* Raretés : Cuivre, Bronze (65+), Argent (72+), Or (80+), Icône (88+) */
+const tier=p=>p.r>=88?5:p.r>=80?4:p.r>=72?3:p.r>=65?2:1;
+const GONE={},ALIAS={}; // cartes retirées (remboursées) et doublons (remplacés par la carte gardée)
 const FR_AURA={Feu:'S',Bois:'M',Air:'E',Terre:'F'}; // élément Inazuma -> aura du jeu (Givre, G, n'est pas utilisée)
 const FR_POS={GB:['GB'],DEF:['DC','DC','DG','DD'],MIL:['MDC','MC','MC','MOC','MG','MD'],ATT:['BU','BU','AG','AD']};
+/* Poste précis des joueurs connus : ajoute un nom ici pour le corriger. La source officielle ne donne que la ligne (GB, DEF, MIL, ATT) :
+   un poste d'une autre ligne est ignoré, et les joueurs absents de la liste ont un poste tiré de leur nom, le même pour toutes leurs versions */
+const FR_POSTES={
+DC:'Jack Wallside,Jim Wraith,Bobby Shearer,Shawn Froste,Archer Hawkins,Malcolm Night,Gabriel Garcia,Wanli Changcheng,Frank Foreman,Gus Martin,Ben Simmons,Scott Banyan,Aiden Froste',
+DG:'Nathan Swift,Hurley Kane,Aitor Cazador,Peter Drent,Zippy Lerner',
+DD:'Tod Ironside,Subaru Honda,Trina Verdure,Keenan Sharpe',
+MDC:'Sam Kimcaid,Thor Stoutberg,Nishiki Ryoma,Alan Master',
+MC:'Erik Eagle,Arion Sherwind,Caleb Stonewall,Jordan Greenway,Mark Krueger,Janus,Buddy Fury,Angelo Gabrini,Tod Ironside,Herman Waldon',
+MOC:'Jude Sharp,Byron Love,Riccardo Di Rigo,Bellatrix,Sol Daystar',
+MG:'Tim Saunders,Maxwell Carson,Lucas Star,Eugene Peabody,Cerise Blossom,Derek Swing',
+MD:'Steve Grim,Philip Star,Adé Kébé,John Bloom',
+AG:'Nathan Swift,David Samford,Austin Hobbes,Michael Ballzack,Paolo Bianchi,Marvin Murdock',
+AD:'William Glass,Maxwell Carson,Doug MacArthur,Fei Rune,Tyler Murdock',
+BU:'Axel Blaze,Kevin Dragonfly,Shawn Froste,Xavier Foster,Xavier Schiller,Torch,Gazelle,Claude Beacons,Bryce Whitingale,Xene,Dvalin,Zell,Victor Blade,Vladimir Blade,Bailong,Zanark Avalonic,Lucien Dark,Thomas Murdock,Falco Flashman,Zack Avalon,Dylan Keats,Leone Balone,Diego Oro,Mac Robingo,Drago Hill,Byron Love'};
 const FR_NOTE=[[.30,55,64],[.62,65,71],[.86,72,79],[.97,80,87],[1,88,94]]; // part des joueurs, note mini, note maxi
 {
- const norm=x=>String(x||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim(),txt=x=>String(x||'').replace(/[<>"&]/g,'').trim();
+ const norm=x=>String(x||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim(),txt=x=>String(x||'').replace(/&/g,'et').replace(/[<>"]/g,'').trim();
  const all=(window.JOUEURS_FR||[]).filter(q=>q&&q.n&&FR_POS[q.p]),old=new Map(P.map(p=>[norm(p.n),p])),used=new Set;
  /* Total inconnu : on prend celui d'une autre version du même joueur */
+ const sure=Object.entries(FR_POSTES).map(([k,v])=>[k,new Set(v.split(',').map(norm))]);
+ const poste=q=>{const L=FR_POS[q.p],k=sure.find(([k,v])=>L.includes(k)&&(v.has(norm(q.n))||v.has(norm(q.nom_anglais))));return k?k[0]:L[ieHash(norm(q.nom_anglais))%L.length]};
  const best=new Map;for(const q of all)best.set(q.n,Math.max(best.get(q.n)||0,q.total||0));const tot=q=>q.total||best.get(q.n)||0;
  const rank=new Map([...all].sort((a,b)=>tot(a)-tot(b)||ieHash(a.id)-ieHash(b.id)).map((q,i)=>[q.id,(i+1)/all.length]));
- for(const q of all){
-  const e=old.get(norm(q.n))||old.get(norm(q.nom_anglais)),img=/^https:\/\/[^"'<>\s]+$/.test(q.image||'')?q.image:null;
-  const h=ieHash(q.id+'|'+q.nom_anglais),x=rank.get(q.id),k=FR_NOTE.findIndex(z=>x<=z[0]),[top,lo,hi]=FR_NOTE[k],low=k?FR_NOTE[k-1][0]:0;
-  const r=Math.max(Math.round(lo+(hi-lo)*(x-low)/(top-low)),e?e.r-2:0),team=txt(q.equipe)||'Sans club',club='ieclub_'+ieSlug(team);
+ const ancien=q=>old.get(norm(q.n))||old.get(norm(q.nom_anglais)),calcul=q=>{const x=rank.get(q.id),k=FR_NOTE.findIndex(z=>x<=z[0]),[top,lo,hi]=FR_NOTE[k],low=k?FR_NOTE[k-1][0]:0;return Math.max(Math.round(lo+(hi-lo)*(x-low)/(top-low)),ancien(q)?.r||0)},notes=new Map(all.map(q=>[q.id,calcul(q)])),note=q=>notes.get(q.id);
+ /* Une seule carte par joueur et par rareté, tous jeux confondus : on garde la première version qui a une image */
+ const uniq=new Map;for(const q of all){const k=norm(q.nom_anglais||q.n)+'|'+tier({r:note(q)}),g=uniq.get(k);g?g.push(q):uniq.set(k,[q])}
+ const cards=[...uniq.values()].map(g=>({q:g.find(q=>q.image)||g[0],g}));
+ for(const{q,g}of cards){
+  const e=ancien(q),img=/^https:\/\/[^"'<>\s]+$/.test(q.image||'')?q.image:null,r=note(q),team=txt(q.equipe)||'Sans club',club='ieclub_'+ieSlug(team);
   CLUB[club]=CLUB[club]||[team,...IE_PALETTE[ieHash(team)%IE_PALETTE.length].slice(0,2)];
-  const d={n:txt(q.n),p:q.p,po:FR_POS[q.p][h%FR_POS[q.p].length],r,a:FR_AURA[q.element]||'G',g:txt(q.jeu),t:txt(q.technique)||'Inazuma Eleven',club,C:CLUB[club],img};
+  const d={n:txt(q.nom_anglais||q.n),p:q.p,po:poste(q),r,a:FR_AURA[q.element]||'G',g:txt(q.jeu),t:txt(q.technique)||'Inazuma Eleven',club,C:CLUB[club],img};
   /* Déjà dans le jeu : la carte garde son identifiant (donc la sauvegarde) et prend les vraies infos */
-  if(e&&!used.has(e)){used.add(e);Object.assign(e,d,{r:Math.max(r,e.r)});continue}
-  P.push({id:'z'+q.id,...d});
+  const id=e&&!used.has(e)?e.id:'z'+q.id;for(const x of g)if('z'+x.id!==id)ALIAS['z'+x.id]=id;
+  if(e&&!used.has(e)){used.add(e);Object.assign(e,d);continue}
+  P.push({id,...d});
  }
  /* Anciens joueurs introuvables dans Inazuma Eleven (inventés ou en double) : retirés, et remboursés au chargement de la partie */
- if(all.length){const keep=P.filter(p=>p.img!==undefined);for(const p of P)if(p.img===undefined)GONE[p.id]=p;P.length=0;P.push(...keep)}
+ if(all.length){const keep=P.filter(p=>p.img!==undefined);for(const p of P)if(p.img===undefined)GONE[p.id]=p;P.length=0;P.push(...keep);
+  /* Coachs présents deux fois, sous leur nom japonais et leur nom européen */
+  const co=n=>COACH.find(c=>c.n===n);
+  for(const[keep,name,...dup]of[['Seigo Hibiki','Seymour Hillman','Seymour Hillman'],['Michiya Kudou','Percival Travis','Percival Travis','Kudou Michiya'],['Daisuke Endou','David Evans','Endou Daisuke'],['Ray Dark','Ray Dark','Kageyama Reiji'],['Lina Schiller','Lina Schiller','Hitomiko Kira']]){
+   const c=co(keep);if(!c)continue;for(const n of dup){const x=co(n);if(x&&x!==c){ALIAS[x.id]=c.id;COACH.splice(COACH.indexOf(x),1)}}c.n=name}}
 }
 const BY=Object.fromEntries([...P,...COACH].map(p=>[p.id,p]));
 const ART={"Mark Evans": "mark-evans", "Axel Blaze": "axel-blaze", "Jack Wallside": "jack-wallside", "Nathan Swift": "nathan-swift", "Shawn Froste": "shawn-froste", "Scott Banyan": "scott-banyan", "Gazelle": "gazelle", "Burn": "burn", "Victor Blade": "victor-blade", "Bailong": "bailong", "Zanark Avalonic": "zanark", "Asuto Inamori": "asuto-inamori", "Hector Helio": "hector-helio", "Jude Sharp": "jude-sharp"};
 if(!window.JOUEURS_FR)P.forEach(p=>p.art=ART[p.n]||null);
-/* Raretés : Cuivre, Bronze (65+), Argent (72+), Or (80+), Icône (88+) */
-const tier=p=>p.r>=88?5:p.r>=80?4:p.r>=72?3:p.r>=65?2:1;
 const TN=['','Cuivre','Bronze','Argent','Or','Icône'];
 const FORM={'4-4-2':[['GB',50],['DEF',12,37,63,88],['MIL',12,37,63,88],['ATT',35,65]],'4-3-3':[['GB',50],['DEF',12,37,63,88],['MIL',25,50,75],['ATT',18,50,82]],'4-2-3-1':[['GB',50],['DEF',12,37,63,88],['MIL',35,65],['MIL',18,50,82],['ATT',50]],'3-5-2':[['GB',50],['DEF',25,50,75],['MIL',10,30,50,70,90],['ATT',35,65]],'5-3-2':[['GB',50],['DEF',10,30,50,70,90],['MIL',25,50,75],['ATT',35,65]],'3-4-3':[['GB',50],['DEF',25,50,75],['MIL',12,37,63,88],['ATT',18,50,82]],
 '4-2-3-1 étiré':[['GB',50],['DEF',12,37,63,88],['MIL',35,65],['MIL',10,50,90],['ATT',50]],
@@ -334,7 +360,9 @@ const $=i=>document.getElementById(i),R=n=>Math.floor(Math.random()*n),pick=a=>a
 const fresh=()=>({v:1,coins:2500,own:{},co:{},team:Array(11).fill(null),form:'4-4-2',coach:null,div:1,pts:0,w:0,d:0,l:0,packs:0,start:0,done:[],bar:0,bench:Array(7).fill(null),sea:[],cup:null,gift:[],tro:[0,0,0]});
 let mode='div',S=fresh(),tab='home',M=null,filt='all',Q=null,shown=120;
 const KEY='onze-astral';
-const clean=o=>{if(!o||o.v!==1)return null;const s=fresh();for(const k of['coins','pts','w','d','l','packs','start'])s[k]=Math.max(0,+o[k]||0);s.div=clamp(+o.div||1,1,10);
+const clean=o=>{if(!o||o.v!==1)return null;
+ const al=k=>ALIAS[k]||k,sum=x=>{const r={};for(const k in x||{})r[al(k)]=(r[al(k)]||0)+Math.max(1,+x[k]||1);return r};o={...o,own:sum(o.own),co:sum(o.co),coach:al(o.coach),team:(o.team||[]).map(al),bench:(o.bench||[]).map(al)};
+const s=fresh();for(const k of['coins','pts','w','d','l','packs','start'])s[k]=Math.max(0,+o[k]||0);s.div=clamp(+o.div||1,1,10);
  for(const k in o.own||{})if(BY[k]&&!BY[k].coach)s.own[k]=Math.max(1,+o.own[k]||1);else if(GONE[k]){const n=Math.max(1,+o.own[k]||1);s.coins+=n*price(GONE[k])}for(const k in o.co||{})if(BY[k]?.coach)s.co[k]=Math.max(1,+o.co[k]||1);
  if(FORM[o.form])s.form=o.form;const q0=slots(s.form);if(s.co[o.coach])s.coach=o.coach;s.team=s.team.map((_,i)=>s.own[o.team?.[i]]&&fit(BY[o.team[i]],q0[i])?o.team[i]:null);s.team=s.team.map((x,i,a)=>a.indexOf(x)===i?x:null);s.bench=s.bench.map((_,i)=>s.own[o.bench?.[i]]&&!s.team.includes(o.bench[i])?o.bench[i]:null).map((x,i,a)=>a.indexOf(x)===i?x:null);s.bar=o.bar===1&&Array.isArray(o.sea)&&o.sea.length===6?1:0;s.sea=(Array.isArray(o.sea)?o.sea:[]).slice(0,s.bar?6:5).filter(m=>m&&'wdl'.includes(m.r)).map(m=>({r:m.r,a:+m.a||0,b:+m.b||0}));s.tro=s.tro.map((_,i)=>Math.max(0,+o.tro?.[i]||0));s.gift=(Array.isArray(o.gift)?o.gift:[]).slice(0,99).map(()=>0);const u=o.cup,ok=x=>x==='me'||typeof x==='string'&&/^\d+-[0-5]$/.test(x)&&!!RIV[parseInt(x)-1];if(u&&CUP[u.t]&&Array.isArray(u.l)&&[16,8,4,2].includes(u.l.length)&&u.l.includes('me')&&u.l.every(ok))s.cup={t:+u.t,l:u.l};s.done=(o.done||[]).filter(x=>OBJ.some(b=>b[0]===x));return s};
 /* joueurs-fr.js pas chargé alors que la partie contient ses joueurs : on n'enregistre rien, pour ne pas les perdre */
@@ -376,7 +404,7 @@ function calc(team=S.team,form=S.form,cid=S.coach){const s=slots(form),E=edges(f
  const chem=T.map((p,i)=>{if(!p)return 0;const k=E.map((e,j)=>e.includes(i)?j:-1).filter(j=>j>=0),sum=k.reduce((t,j)=>t+Math.max(0,L[j]),0);return clamp(Math.round([0,1,3,4][fit(p,s[i])]+Math.min(5,sum/k.length*4)+(c?(c.a===p.a||c.g===p.g?1:0)+(c.f===baseF(form)?1:0):0)),0,10)});
  const eff=T.map((p,i)=>{if(!p)return 35;let r=p.r*(.86+.014*chem[i])-[35,9,3,0][fit(p,s[i])];if(c){const at=s[i].l==='ATT'||s[i].l==='MIL';if(c.e==='all'||c.e==='atk'&&at||c.e==='def'&&!at)r+=v}return r});
  const n=T.filter(Boolean).length;return{s,E,L,chem,eff,T,n,rate:Math.round(T.reduce((t,p)=>t+(p?p.r:0),0)/11),col:Math.min(100,Math.round(chem.reduce((a,b)=>a+b,0)/1.05)+(c?.e==='chem'?v:0))}}
-const val=t=>{const c=calc(t);return c.eff.reduce((a,b)=>a+b,0)+c.col*.6};
+const val=t=>{const c=calc(t);return c.eff.reduce((a,b)=>a+b,0)+c.col*.6-4*c.T.filter((p,i)=>p&&p.p!==c.s[i].l).length};
 /* Place un maximum de joueurs à un poste autorisé, leur vrai poste d'abord */
 function place(ids,s){const t=Array(s.length).fill(null),go=(k,seen)=>{const c=ids.filter(i=>fit(BY[i],s[k])>0&&!seen.has(i)).sort((a,b)=>fit(BY[b],s[k])-fit(BY[a],s[k]));for(const i of c)if(!t.includes(i)){t[k]=i;return true}for(const i of c){if(seen.has(i))continue;seen.add(i);const j=t.indexOf(i);if(go(j,seen)){t[k]=i;return true}}return false};s.forEach((_,k)=>go(k,new Set));return t}
 function auto(){const ids=Object.keys(S.own).sort((a,b)=>BY[b].r-BY[a].r),s=slots(S.form);let t=place(ids,s),best=val(t);const C=s.map(q=>ids.filter(i=>fit(BY[i],q)>0));for(let k=0;k<1400;k++){const a=R(11);if(!C[a].length)continue;const n=[...t],x=pick(C[a]),j=n.indexOf(x);if(j===a)continue;if(j>=0){if(n[a]&&!fit(BY[n[a]],s[j]))continue;n[j]=n[a]}n[a]=x;const v=val(n);if(v>best){best=v;t=n}}S.team=t;fillBench(ids.filter(i=>!t.includes(i)))}
@@ -446,7 +474,7 @@ home(){const ow=Object.keys(S.own).map(i=>BY[i]).sort((a,b)=>b.r-a.r),T=ow.lengt
  ${S.start?tile('team','Équipe',`Note ${c.rate}, collectif ${c.col}`)+tile('packs','Invoquer',S.gift.length?`${S.gift.length} gratuite${S.gift.length>1?'s':''} à ouvrir`:`${fmt(PACKS[0].cost)} crédits`,'','k1')+(live?'':tile('match','Coupe',S.cup?`${RD[S.cup.l.length]} à jouer`:`${S.tro.reduce((a,b)=>a+b,0)} trophée(s)`,'cup','k2'))+tile('club','Club',`${ow.length} joueurs sur ${P.length}`,'','k3'):''}</div>`},
 team(){if(!S.start)return`<section class="hero"><h2>Ton équipe commence ici</h2><button data-a="starter" aria-label="Ouvrir le pack de départ" style="width:min(64vw,260px)">${packArt({n:'Départ',c:'#ff9ec4',id:'x'})}</button><p>15 joueurs et 1 coach offerts pour former ton premier onze.</p><button class="b" data-a="starter">Ouvrir mon pack de départ</button></section>`;
  const c=calc(),co=BY[S.coach];return`<div class="stats"><div>Note<strong>${c.rate}</strong></div><div>Collectif<strong>${c.col}</strong></div><div>Division<strong>${11-S.div}</strong></div></div><div class="squad"><div class="pitch"><svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><g fill="none" stroke="#ffffff66" stroke-width="2"><path vector-effect="non-scaling-stroke" d="M0 50H100M25 100V84H75V100M25 0V16H75V0"/><ellipse vector-effect="non-scaling-stroke" cx="50" cy="50" rx="17" ry="11"/></g>${c.E.map(([a,b],j)=>c.L[j]<0?'':`<line x1="${c.s[a].x}" y1="${c.s[a].y}" x2="${c.s[b].x}" y2="${c.s[b].y}" stroke="${COL[c.L[j]]}" stroke-width="${3+c.L[j]*1.5}" ${c.L[j]?'':'stroke-dasharray="5 5"'} vector-effect="non-scaling-stroke"/>`).join('')}</svg>${c.s.map((q,i)=>`<button class="slot" style="left:${q.x}%;top:${q.y}%" data-a="slot" data-i="${i}" aria-label="${PN[q.po]} : ${c.T[i]?c.T[i].n+', collectif '+c.chem[i]:'vide'}">${c.T[i]?`<span class="chem">${c.chem[i]}</span>`+card(c.T[i])+(fit(c.T[i],q)<3?`<span class="off f${fit(c.T[i],q)}">${q.po}</span>`:''):`<span class="empty">${q.po}</span>`}</button>`).join('')}</div>
- <div class="panel"><h3>Banc de touche</h3><div class="bench">${S.bench.map((x,i)=>`<button data-a="slot" data-i="${11+i}" aria-label="Remplaçant ${i+1} : ${x?BY[x].n:'vide'}">${x?card(BY[x]):'<span class="empty dark">+</span>'}</button>`).join('')}</div><div class="row"><button class="b w" data-a="forms">Formation : ${S.form}</button><button class="b" data-a="auto">Équipe auto</button></div>
+ <div class="panel"><p><strong>Reste appuyé</strong> sur un joueur, puis glisse-le sur un autre pour les échanger.</p><h3>Banc de touche</h3><div class="bench">${S.bench.map((x,i)=>`<button data-a="slot" data-i="${11+i}" aria-label="Remplaçant ${i+1} : ${x?BY[x].n:'vide'}">${x?card(BY[x]):'<span class="empty dark">+</span>'}</button>`).join('')}</div><div class="row"><button class="b w" data-a="forms">Formation : ${S.form}</button><button class="b" data-a="auto">Équipe auto</button></div>
  <button class="coach" data-a="coach">${co?card(co):'<span class="empty" style="background:#555">Coach</span>'}<span><strong>${co?co.n:'Choisir un coach'}</strong><br>${co?`${co.t}<br>Formation préférée : ${co.f}${co.f===baseF(S.form)?' (active)':''}`:'Il en faut un pour le bonus'}</span></button>
  <div class="key"><strong>Les liens</strong><span style="--k:#1d1430">Blanc épais : fort (même club, ou aura + région)</span><span style="--k:#d9a800">Jaune : moyen (même aura ou même région)</span><span class="z" style="--k:#f2452f">Pointillé : aucun point commun</span><strong>Les postes</strong><span style="--k:#ffd62e">Étiquette jaune : poste proche, petit malus</span><span style="--k:#f2452f">Étiquette rouge : dépannage, gros malus</span></div>
  <button class="b" data-a="go" data-t="match">Jouer un match</button></div></div>`},
@@ -505,7 +533,25 @@ document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(b&
 document.addEventListener('change',e=>{if(e.target.id==='filt'){filt=e.target.value;shown=120;draw()}});
 $('sheet').addEventListener('click',e=>{if(e.target===$('sheet'))$('sheet').close()});
 $('open').addEventListener('close',draw);
-const start=d=>{let s=null,gone=0;try{const o=JSON.parse(localStorage.getItem(KEY));gone=Object.keys(o?.own||{}).filter(k=>GONE[k]).length;s=clean(o)}catch{}S=s||clean(d?.S)||S;if(d?.tab&&V[d.tab])tab=d.tab;try{M=d?.M||JSON.parse(localStorage.getItem(KEY+'-match'))}catch{}if(M&&(!Array.isArray(M.team)||!M.team.every(x=>S.own[x])||M.end||M.cup&&!S.cup))M=null;if(S.cup&&!M)mode='cup';draw();if(LOCK)say('Joueurs non chargés : recharge la page.');else if(gone){save();say(`${gone} carte${gone>1?'s':''} hors Inazuma retirée${gone>1?'s':''} et remboursée${gone>1?'s':''}`)}};
+/* ---------- APPUI LONG : glisser un joueur sur un autre pour les échanger (terrain et banc) ---------- */
+let D=null,noClick=0;
+const slotAt=(x,y)=>document.elementFromPoint(x,y)?.closest('.squad [data-a=slot]')||null;
+/* null si l'échange est possible, sinon la raison */
+const swapNo=(i,j)=>{const T=all(),q=slots(S.form);for(const[a,b]of[[i,j],[j,i]])if(T[a]&&q[b]&&!fit(BY[T[a]],q[b]))return`${BY[T[a]].n} ne peut pas jouer ${PN[q[b].po].toLowerCase()}`;return null};
+const dragMove=()=>{D.g.style.left=D.x+'px';D.g.style.top=D.y+'px';const o=slotAt(D.x,D.y);if(o!==D.o){D.o?.classList.remove('over');D.o=o&&o!==D.el?o:null;D.o?.classList.add('over')}};
+const dragOn=()=>{if(!D||D.g)return;const r=D.el.getBoundingClientRect(),g=D.g=document.createElement('div');g.id='ghost';g.style.width=r.width+'px';g.innerHTML=card(BY[all()[D.i]]);document.body.append(g);document.body.classList.add('dragging');
+ document.querySelectorAll('.squad [data-a=slot]').forEach(b=>b.classList.toggle('ok',!swapNo(D.i,+b.dataset.i)));D.el.classList.add('src');navigator.vibrate?.(15);
+ /* Près du bord de l'écran, la page défile pour atteindre le banc */
+ D.s=setInterval(()=>{const h=innerHeight,v=D.y<90?-9:D.y>h-130?9:0;if(v){scrollBy(0,v);dragMove()}},16);dragMove()};
+const dragOff=()=>{if(!D)return;clearTimeout(D.t);clearInterval(D.s);D.g?.remove();document.body.classList.remove('dragging');document.querySelectorAll('.squad .ok,.squad .src,.squad .over').forEach(b=>b.classList.remove('ok','src','over'));D=null};
+document.addEventListener('pointerdown',e=>{dragOff();noClick=0;const el=e.target.closest('.squad [data-a=slot]');if(!el||e.button||!e.isPrimary||!all()[+el.dataset.i])return;D={el,i:+el.dataset.i,id:e.pointerId,x:e.clientX,y:e.clientY,x0:e.clientX,y0:e.clientY,t:setTimeout(dragOn,300)}});
+document.addEventListener('pointermove',e=>{if(!D||e.pointerId!==D.id)return;D.x=e.clientX;D.y=e.clientY;if(D.g)dragMove();else if(Math.hypot(D.x-D.x0,D.y-D.y0)>10)e.pointerType==='mouse'?dragOn():dragOff()});
+document.addEventListener('pointerup',e=>{if(!D||e.pointerId!==D.id)return;if(!D.g)return dragOff();const i=D.i,j=D.o?+D.o.dataset.i:-1;noClick=Date.now();dragOff();if(j<0)return;const no=swapNo(i,j);if(no)return say(no);const T=all();[T[i],T[j]]=[T[j],T[i]];setAll(T);save();draw()});
+document.addEventListener('pointercancel',dragOff);
+document.addEventListener('touchmove',e=>{if(D?.g&&e.cancelable)e.preventDefault()},{passive:false});
+document.addEventListener('contextmenu',e=>{if(e.target.closest('.squad [data-a=slot]'))e.preventDefault()});
+document.addEventListener('click',e=>{if(noClick&&Date.now()-noClick<400){e.stopPropagation();e.preventDefault()}noClick=0},true);
+const start=d=>{let s=null,gone=0,dbl=false;try{const o=JSON.parse(localStorage.getItem(KEY));gone=Object.keys(o?.own||{}).filter(k=>GONE[k]).length;dbl=[...Object.keys(o?.own||{}),...Object.keys(o?.co||{})].some(k=>ALIAS[k]);s=clean(o)}catch{}S=s||clean(d?.S)||S;if(d?.tab&&V[d.tab])tab=d.tab;try{M=d?.M||JSON.parse(localStorage.getItem(KEY+'-match'))}catch{}if(M&&(!Array.isArray(M.team)||!M.team.every(x=>S.own[x])||M.end||M.cup&&!S.cup))M=null;if(S.cup&&!M)mode='cup';draw();if(LOCK)say('Joueurs non chargés : recharge la page.');else if(gone){save();say(`${gone} carte${gone>1?'s':''} hors Inazuma retirée${gone>1?'s':''} et remboursée${gone>1?'s':''}`)}else if(dbl){save();say('Doublons regroupés')}};
 draw();const hot=window.claude?.hot;hot?.ready?hot.ready(start):start(hot?.data);
 }
 </script></body></html>
